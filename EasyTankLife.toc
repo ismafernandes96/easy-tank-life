@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: |cffe8c35aEasy Tank Life|r - Tank Aggro
 ## Title-ptBR: |cffe8c35aEasy Tank Life|r - Agro do Tanque
-## Notes: Your aggro on every enemy health bar, a gentle warning when a mob gets loose, and a smarter Tab. Built for Protection Paladins.
-## Notes-ptBR: Seu agro na barra de vida de cada inimigo, um aviso suave quando um bicho escapa e um Tab mais esperto. Feito para Paladinos de Proteção.
+## Notes: Your aggro on every enemy health bar, a gentle warning when a mob gets loose, and a smarter Tab. Built for every tank class.
+## Notes-ptBR: Seu agro na barra de vida de cada inimigo, um aviso suave quando um bicho escapa e um Tab mais esperto. Feito para todas as classes de tanque.
 ## Author: ismafernandes96
-## Version: 0.5.0
+## Version: 0.5.1
 ## SavedVariables: EasyTankLifeDB
 ## IconTexture: Interface\AddOns\EasyTankLife\Media\Logo
 ## AddonCompartmentFunc: EasyTankLife_OnCompartmentClick

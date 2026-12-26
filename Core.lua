@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 _G.EasyTankLife = ns
 
-ns.VERSION = "0.5.0"
+ns.VERSION = "0.5.1"
 ns.MEDIA = "Interface\\AddOns\\EasyTankLife\\Media\\"
 
 ns.defaults = {

@@ -5,7 +5,7 @@ local plates = {}   -- unit token -> record
 local badges = {}   -- nameplate frame -> badge (reused)
 local dirty = {}
 local members = {}  -- group members except the player
-local furyActive = true
+local stanceActive = true
 ns.plates = plates
 
 local function RebuildMembers()
@@ -81,7 +81,7 @@ ns.Evaluate = Evaluate
 local function Wanted()
 	local db = ns.db
 	if db.onlyGroup and not IsInGroup() then return false end
-	if db.onlyFury and not furyActive then return false end
+	if db.onlyFury and not stanceActive then return false end
 	return true
 end
 
@@ -224,18 +224,60 @@ local function TanksByTalents()
 		if points > most then best, most = i, points end
 	end
 	local tank = false
-	if best then
+	if not best and class == "DRUID" then
+		tank = true -- no points yet: the bear form alone tells
+	elseif best then
 		if byLine then tank = shown[best].skillLineID == tree[1] else tank = best == tree[2] end
 	end
 	return tank, table.concat(text, ", ")
 end
 
+-- The tank stance of each class. The first one gives the name shown in the options.
+-- Righteous Fury is a buff, only readable out of combat; stances and forms can be read at any time.
+local STANCES = { PALADIN = { 25780, buff = true }, WARRIOR = { 71 }, DRUID = { 5487, 9634 } }
+
+local function InStance(stance)
+	local index = GetShapeshiftForm and GetShapeshiftForm() or 0
+	if ns.IsSecret(index) then return nil end
+	if index == 0 then return false end
+	local _, _, _, id = GetShapeshiftFormInfo(index)
+	if ns.IsSecret(id) then return nil end
+	for i = 1, #stance do if stance[i] == id then return true end end
+	return false
+end
+
+local function MyStance()
+	local name, class = UnitClass("player")
+	return STANCES[class], name, class
+end
+
+-- "Righteous Fury", "Paladin". Nothing for the classes without a tank stance.
+function ns.StanceName()
+	local stance, name = MyStance()
+	if stance then return C_Spell.GetSpellName(stance[1]), name end
+end
+
 ns.tank = true
+local byTalents   -- kept between checks: the talents are only read when they change
+local function Automatic()
+	-- The role you took in the group speaks louder than the talents, for any class.
+	local role = IsInGroup() and UnitGroupRolesAssigned and UnitGroupRolesAssigned("player")
+	if not ns.IsSecret(role) and role == "TANK" then return true end
+	if byTalents == false then return false end
+	local stance, _, class = MyStance()
+	-- Feral is bear and cat in one tree: the form tells them apart.
+	if class == "DRUID" then
+		local bear = InStance(stance)
+		if bear == nil then return ns.tank end
+		return bear
+	end
+	return byTalents
+end
+
 function ns.CheckRole()
 	local tank = ns.db.role ~= "other"
 	if ns.db.role == "auto" then
-		local ok, found, text = pcall(TanksByTalents)
-		ns.db.diag.talents = ok and text or "not readable"
+		local ok, found = pcall(Automatic)
 		if ok and found ~= nil then tank = found end
 	end
 	if tank == ns.tank then return end
@@ -248,19 +290,32 @@ function ns.CheckRole()
 	if ns.RefreshOptions then ns.RefreshOptions() end
 end
 
--- Righteous Fury is only readable out of combat, so it is only checked there.
--- Buff changes are only listened to for the player, and only while the rule is on.
+local function ReadTalents()
+	local ok, found, text = pcall(TanksByTalents)
+	ns.db.diag.talents = ok and text or "not readable"
+	byTalents = nil
+	if ok then byTalents = found end
+	ns.CheckRole()
+end
+
+-- Buff changes are only listened to for a Paladin, and only while the rule is on.
 local furyWatch = CreateFrame("Frame")
 local furySoon
-local function CheckFury()
-	if ns.db.onlyFury and ns.db.enabled then pcall(furyWatch.RegisterUnitEvent, furyWatch, "UNIT_AURA", "player") else furyWatch:UnregisterAllEvents() end
-	if InCombatLockdown() or not ns.db.onlyFury or not ns.db.enabled then return end
-	local name = C_Spell.GetSpellName(25780)
-	local aura = name and C_UnitAuras.GetAuraDataBySpellName and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
-	local now = aura ~= nil
-	if now ~= furyActive then furyActive = now; ns.RefreshAll() end
+local function CheckStance()
+	local on, stance = ns.db.onlyFury and ns.db.enabled, MyStance()
+	if on and stance and stance.buff then pcall(furyWatch.RegisterUnitEvent, furyWatch, "UNIT_AURA", "player") else furyWatch:UnregisterAllEvents() end
+	if not on or not stance then return end
+	local now
+	if stance.buff then
+		if InCombatLockdown() then return end
+		local name = C_Spell.GetSpellName(stance[1])
+		now = (name and C_UnitAuras.GetAuraDataBySpellName and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")) ~= nil
+	else
+		now = InStance(stance)
+	end
+	if now ~= nil and now ~= stanceActive then stanceActive = now; ns.RefreshAll() end
 end
-ns.CheckFury = CheckFury
+ns.CheckStance = CheckStance
 
 -- On: picks up the nameplates already on screen. Off: gives every one of them back to the game.
 function ns.ApplyEnabled()
@@ -272,7 +327,7 @@ function ns.ApplyEnabled()
 	else
 		for unit in pairs(plates) do ns.Safe("plate", Removed, unit) end
 	end
-	CheckFury()
+	CheckStance()
 	ns.UpdateSmartTab()
 	ns.QueueCounter()
 end
@@ -295,13 +350,19 @@ table.insert(ns.starters, function()
 	ns.On("GROUP_ROSTER_UPDATE", roster)
 	ns.On("PLAYER_ROLES_ASSIGNED", roster)
 	ns.On("UNIT_PET", function() if #members > 0 then ns.RefreshAll() end end)
-	ns.On("PLAYER_ENTERING_WORLD", function() roster(); CheckFury() end)
-	ns.On("PLAYER_REGEN_ENABLED", function() ns.RefreshAll(); CheckFury() end)
-	local role = ns.Debounce(0.5, "role", ns.CheckRole)
+	ns.On("PLAYER_ENTERING_WORLD", function() roster(); CheckStance() end)
+	ns.On("PLAYER_REGEN_ENABLED", function() ns.RefreshAll(); CheckStance() end)
+	local role = ns.Debounce(0.5, "role", ReadTalents)
 	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED" }) do
 		ns.On(event, role)
 	end
-	furySoon = ns.Debounce(0.5, "fury", CheckFury)
+	ns.On("PLAYER_ROLES_ASSIGNED", ns.Debounce(0.3, "group role", ns.CheckRole))
+	ns.On("GROUP_ROSTER_UPDATE", ns.Debounce(0.3, "group role", ns.CheckRole))
+	local stance = MyStance()
+	if stance and not stance.buff then
+		ns.On("UPDATE_SHAPESHIFT_FORM", ns.Debounce(0.1, "stance", function() CheckStance(); ns.CheckRole() end))
+	end
+	furySoon = ns.Debounce(0.5, "fury", CheckStance)
 	furyWatch:SetScript("OnEvent", function() if not InCombatLockdown() then furySoon() end end)
 	RebuildMembers()
 end)

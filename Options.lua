@@ -130,6 +130,8 @@ local function Switch(parent, cell, key, option, after, help)
 		paint(ns.db[option])
 		if help then tip:SetText(help()) end
 	end
+	b.title = title
+	return b
 end
 
 local function Button(parent, width, key, click)
@@ -285,11 +287,13 @@ local function PageTheme(p)
 	local width = (CONTENT - 24) / 3
 	for i, name in ipairs(ns.THEME_ORDER) do
 		local b = CreateFrame("Button", nil, p)
-		b:SetSize(width, 146)
+		b:SetSize(width, 210)
 		b:SetPoint("TOPLEFT", (i - 1) * (width + 12), 0)
 		local border, fill = Panel(b, 0.07, 0.06, 0.05, 1)
 		b.sample = CreateSample(b, 112)
-		b.sample:SetPoint("LEFT", b, "TOPLEFT", (width - 145) / 2, -58)
+		local grow = (width - 28) / 145 -- as wide as the text below it
+		b.sample:SetScale(grow)
+		b.sample:SetPoint("LEFT", b, "TOPLEFT", 14 / grow, -86 / grow)
 		local title = Text(b, "THEME_" .. name, "GameFontNormal", width - 24)
 		title:SetPoint("BOTTOMLEFT", 14, 30)
 		local tip = Text(b, "THEME_" .. name .. "_TIP", "GameFontHighlightSmall", width - 24)
@@ -316,11 +320,11 @@ local function PageTheme(p)
 		refreshers[#refreshers + 1] = Paint
 		cards[name] = b
 	end
-	local note = Text(p, "THEME_NOTE", "GameFontHighlightSmall", CONTENT - 4)
-	note:SetPoint("TOPLEFT", 2, -212)
+	local note = Text(p, "THEME_NOTE", "GameFontHighlightSmall", HALF - 14)
+	note:SetPoint("TOPLEFT", HALF + 22, -223)
 	note:SetAlpha(0.75)
 	local toggles = CreateFrame("Frame", nil, p)
-	toggles:SetPoint("TOPLEFT", 0, -158)
+	toggles:SetPoint("TOPLEFT", 0, -222)
 	toggles:SetSize(CONTENT, 42)
 	Switch(toggles, 1, "RETAIL_LEVEL", "retailLevel", function() ns.FixSlide(ns.Theme(), ns.db); ns.RefreshSkins() end)
 end
@@ -336,12 +340,16 @@ local function PageBadge(p)
 	Switch(toggles, 1, "SHOW_PERCENT", "showPercent")
 	Switch(toggles, 2, "SHOW_ICON", "showIcon")
 	Switch(toggles, 3, "SHOW_HOLDER", "showHolder")
-	Switch(toggles, 4, "SHOW_TAUNT", "showTaunt")
-	Slider(p, 2, -164, HALF - 4, "SIZE", "scale", 0.7, 1.8, 0.05, hundred)
-	Slider(p, RIGHT + 2, -164, HALF - 4, "TEXT_SIZE", "textSize", -2, 4, 1, signed)
-	Slider(p, 2, -212, HALF - 4, "OFFSET_X", "offsetX", -100, 100, 1, signed, nil, function() return ns.SlideRange(ns.Theme(), ns.db) end)
-	Slider(p, RIGHT + 2, -212, HALF - 4, "OFFSET_Y", "offsetY", -40, 40, 1, signed)
-	Slider(p, 2, -260, HALF - 4, "OPACITY", "opacity", 0.3, 1, 0.05, hundred)
+	Switch(toggles, 4, "SHOW_TAUNT", "showTaunt", nil, function()
+		local name = ns.TauntName()
+		return name and ns.L.SHOW_TAUNT_TIP:format(name) or ns.L.NO_TAUNT
+	end)
+	local third = (CONTENT - 40) / 3
+	Slider(p, 2, -168, third - 4, "SIZE", "scale", 0.7, 1.8, 0.05, hundred)
+	Slider(p, third + 22, -168, third - 4, "TEXT_SIZE", "textSize", -2, 4, 1, signed)
+	Slider(p, third * 2 + 42, -168, third - 4, "OPACITY", "opacity", 0.3, 1, 0.05, hundred)
+	Slider(p, 2, -222, HALF - 4, "OFFSET_X", "offsetX", -100, 100, 1, signed, nil, function() return ns.SlideRange(ns.Theme(), ns.db) end)
+	Slider(p, RIGHT + 2, -222, HALF - 4, "OFFSET_Y", "offsetY", -40, 40, 1, signed)
 end
 
 -- Opens the game's color picker for one state.
@@ -425,21 +433,39 @@ local function PageWarn(p)
 end
 
 local function PageRules(p)
-	Switch(p, 1, "SMART_TAB", "smartTab", ns.UpdateSmartTab, function()
+	Caption(p, "ROLE", 2, -2)
+	Choice(p, 0, -20, CONTENT, { "auto", "tank", "other" }, function(v) return ns.L["ROLE_" .. v] end, "role", ns.CheckRole)
+	local note = Text(p, nil, "GameFontHighlightSmall", CONTENT - 4)
+	note:SetPoint("TOPLEFT", 2, -56)
+	note:SetAlpha(0.75)
+	refreshers[#refreshers + 1] = function() note:SetText(ns.tank and ns.L.ROLE_NOTE_TANK or ns.L.ROLE_NOTE_OTHER) end
+	local toggles = CreateFrame("Frame", nil, p)
+	toggles:SetPoint("TOPLEFT", 0, -96)
+	toggles:SetSize(CONTENT, 90)
+	Switch(toggles, 1, "SMART_TAB", "smartTab", ns.UpdateSmartTab, function()
 		return not IsInGroup() and ns.L.TAB_SOLO or ns.smartWorks and ns.L.TAB_OK or ns.L.TAB_LIMITED
 	end)
-	Switch(p, 2, "MOUSE_FIRST", "mouseFirst", ns.UpdateSmartTab)
-	Switch(p, 3, "ONLY_GROUP", "onlyGroup")
-	Switch(p, 4, "ONLY_FURY", "onlyFury", function() ns.CheckFury() end)
-	Caption(p, "RESCUE", 2, -112)
+	Switch(toggles, 2, "MOUSE_FIRST", "mouseFirst", ns.UpdateSmartTab)
+	Switch(toggles, 3, "ONLY_GROUP", "onlyGroup")
+	-- Named after the tank stance of your class; the classes without one do not get this rule.
+	local stance = Switch(toggles, 4, "ONLY_STANCE", "onlyFury", function() ns.CheckStance() end, function()
+		local _, class = ns.StanceName()
+		return ns.L.ONLY_STANCE_TIP:format(class or "")
+	end)
+	refreshers[#refreshers + 1] = function()
+		local name = ns.StanceName()
+		stance:SetShown(name ~= nil)
+		stance.title:SetText(ns.L.ONLY_STANCE:format(name or ""))
+	end
+	Caption(p, "RESCUE", 2, -204)
 	local key
-	key = Button(p, HALF, nil, function()
+	key = Button(p, CONTENT, nil, function()
 		if InCombatLockdown() then return end
 		key.waiting = not key.waiting
 		key:EnableKeyboard(key.waiting)
 		key.Paint()
 	end)
-	key:SetPoint("TOPLEFT", 0, -130)
+	key:SetPoint("TOPLEFT", 0, -222)
 	key:EnableKeyboard(false)
 	key.Paint = function()
 		key.label:SetText(key.waiting and ns.L.RESCUE_WAIT or ns.RescueKey() or ns.L.RESCUE_NONE)
@@ -458,12 +484,6 @@ local function PageRules(p)
 	end)
 	key:SetScript("OnHide", function(self) self.waiting = false; self:EnableKeyboard(false) end)
 	refreshers[#refreshers + 1] = key.Paint
-	Caption(p, "ROLE", 2, -180)
-	Choice(p, 0, -198, CONTENT, { "auto", "tank", "other" }, function(v) return ns.L["ROLE_" .. v] end, "role", ns.CheckRole)
-	local note = Text(p, nil, "GameFontHighlightSmall", CONTENT - 4)
-	note:SetPoint("TOPLEFT", 2, -236)
-	note:SetAlpha(0.75)
-	refreshers[#refreshers + 1] = function() note:SetText(ns.tank and ns.L.ROLE_NOTE_TANK or ns.L.ROLE_NOTE_OTHER) end
 end
 
 local function PageGeneral(p)
@@ -485,15 +505,15 @@ local function PageGeneral(p)
 	Slider(p, RIGHT + 2, -152, HALF - 4, "BUTTON_SIZE", "buttonSize", 22, 72, 1, function(v) return ("%d"):format(v) end, ns.UpdateButton)
 	local reset = Button(p, HALF, "RESET", function() ns.ResetAll() end)
 	reset:SetPoint("TOPLEFT", 0, -208)
-	local tip = Text(p, "RESET_TIP", "GameFontHighlightSmall", CONTENT - 4)
-	tip:SetPoint("TOPLEFT", 2, -244)
+	local tip = Text(p, "RESET_TIP", "GameFontHighlightSmall", HALF - 14)
+	tip:SetPoint("LEFT", reset, "RIGHT", 22, 0)
 	tip:SetAlpha(0.75)
 end
 
 local PAGES = {
-	{ "PAGE_THEME", "IconTheme", PageTheme }, { "PAGE_BADGE", "IconBadge", PageBadge },
-	{ "PAGE_AGGRO", "Shield", PageAggro }, { "PAGE_WARN", "IconBell", PageWarn },
-	{ "PAGE_RULES", "IconKeys", PageRules }, { "PAGE_GENERAL", "IconGear", PageGeneral },
+	{ "PAGE_THEME", "IconTheme", PageTheme }, { "PAGE_RULES", "IconKeys", PageRules },
+	{ "PAGE_BADGE", "IconBadge", PageBadge }, { "PAGE_AGGRO", "Shield", PageAggro },
+	{ "PAGE_WARN", "IconBell", PageWarn }, { "PAGE_GENERAL", "IconGear", PageGeneral },
 }
 
 function ns.ShowPage(index)
@@ -638,11 +658,11 @@ local function Create()
 	Panel(stage, 0.17, 0.19, 0.165, 1):SetVertexColor(0.36, 0.29, 0.16)
 	for i, d in ipairs(SAMPLES) do
 		local x, y = (i - 1) % 2 * (CONTENT / 2), -math.floor((i - 1) / 2) * 62
-		local s = CreateSample(stage, 98, 10)
-		s:SetPoint("LEFT", stage, "TOPLEFT", x + 100, y - 46)
+		local s = CreateSample(stage, 112, 10)
+		s:SetPoint("LEFT", stage, "TOPLEFT", x + 122, y - 46)
 		s.dot = Icon(stage, "Shield", 9)
-		s.dot:SetPoint("LEFT", stage, "TOPLEFT", x + 12, y - 46)
-		local caption = Text(stage, d[1], "GameFontHighlightSmall", 72)
+		s.dot:SetPoint("LEFT", stage, "TOPLEFT", x + 16, y - 46)
+		local caption = Text(stage, d[1], "GameFontHighlightSmall", 86)
 		caption:SetPoint("LEFT", s.dot, "RIGHT", 4, 0)
 		caption:SetWordWrap(false)
 		samples[i] = s
